@@ -10,6 +10,7 @@ This script automatically installs a functional base of Arch Linux for you. Just
 * Arch Linux live USB or install environment
 * Proper keyboard layout set (`loadkeys`)
 * Git installed to clone the repository
+* Firmware must be efi for VM
 
 ---
 
@@ -63,6 +64,8 @@ chmod +x archinstaller.sh
 ```
 
 ---
+
+Enter your passwords when prompted during installation.
 
 ## 🎉 Done!
 
