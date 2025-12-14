@@ -1,76 +1,94 @@
 #!/bin/bash
+set -e
 
-# Config keys you can change "es" for "en"
+# =========================
+# Configuración básica
+# =========================
 loadkeys es
 
-# Rev and creating partition
-fdisk -l
-#cfdisk /dev/sda
+DISK="/dev/sda"
 
-# Variables (adjust as needed)
-DISK="/dev/sda"  # Change this to your disk name (e.g., /dev/nvme0n1)
-BOOT_SIZE="512"
-ROOT_SIZE="20480"   # You can adjust this size between 25G and 40G
-RAM_SIZE=$(free -m | awk '/^Mem:/ {print $2}')  # Get RAM size in GB
-SWAP_SIZE=$((RAM_SIZE / 2))  # Half of the RAM size
-END_DISK="100%"  # The rest of the disk for /home
+EFI_SIZE="512MiB"
+SWAP_SIZE="$(free -m | awk '/^Mem:/ {print int($2/2)}')MiB"
+ROOT_SIZE="30GiB"
 
-# Create partitions with parted using MBR (DOS)
-parted --script "$DISK" mklabel msdos
+# =========================
+# Mostrar discos
+# =========================
+lsblk
+sleep 3
 
-# boot partition
-parted --script "$DISK" mkpart primary ext2 1MiB ${BOOT_SIZE}MiB
-parted --script "$DISK" set 1 boot on
+# =========================
+# Tabla GPT
+# =========================
+parted -s "$DISK" mklabel gpt
 
-# Swap partition
-parted --script "$DISK" mkpart primary linux-swap ${BOOT_SIZE}MiB $((BOOT_SIZE + SWAP_SIZE))MiB
+# =========================
+# Particiones
+# =========================
 
-# Root partition
-parted --script "$DISK" mkpart primary ext4 $((BOOT_SIZE + SWAP_SIZE))MiB ${ROOT_SIZE}MiB
+# EFI
+parted -s "$DISK" mkpart ESP fat32 1MiB $EFI_SIZE
+parted -s "$DISK" set 1 esp on
 
-# Home partition
-parted --script "$DISK" mkpart primary ext4 ${ROOT_SIZE}MiB ${END_DISK}MiB
+# Swap
+parted -s "$DISK" mkpart primary linux-swap $EFI_SIZE $(( ${SWAP_SIZE%MiB} + 512 ))MiB
 
-# Format partitions
-mkfs.ext2 -F32 "${DISK}1"  # Format /boot as FAT32
-mkswap "${DISK}2"         # Setup swap
-swapon "${DISK}2"         # Enable swap
-mkfs.ext4 "${DISK}3"      # Format / as ext4
-mkfs.ext4 "${DISK}4"      # Format /home as ext4
+# Root
+parted -s "$DISK" mkpart primary ext4 $(( ${SWAP_SIZE%MiB} + 512 ))MiB $ROOT_SIZE
 
-# Mount partitions
-mount "${DISK}3" /mnt          # Mount root
-mkdir -p /mnt/boot                 # Create boot directory
-mount "${DISK}1" /mnt/boot      # Mount boot
-mkdir -p /mnt/home                 # Create home directory
-mount "${DISK}4" /mnt/home      # Mount home
+# Home
+parted -s "$DISK" mkpart primary ext4 $ROOT_SIZE 100%
 
-echo "Partitions created and mounted successfully."
-sleep 5
+# =========================
+# Formateo
+# =========================
+mkfs.fat -F32 "${DISK}1"
+mkswap "${DISK}2"
+swapon "${DISK}2"
+mkfs.ext4 "${DISK}3"
+mkfs.ext4 "${DISK}4"
 
-fdisk -l
+# =========================
+# Montaje
+# =========================
+mount "${DISK}3" /mnt
 
-# Keys
-pacman -S archlinux-keyring
-pacman-key --init
-pacman-key --populate archlinux
-#dirmngr (create /root/.gnupg/dirmngr_ldapservers.conf)
-dirmngr --daemon --homedir ~/.gnupg & disown
-timeout 120s pacman-key --refresh-keys
+mkdir -p /mnt/boot
+mount "${DISK}1" /mnt/boot
 
-# Programs installation
-pacstrap -K /mnt linux linux-firmware sof-firmware base networkmanager dhcpcd nano grub sudo neovim netctl wpa_supplicant dialog man-db man-pages texinfo
+mkdir -p /mnt/home
+mount "${DISK}4" /mnt/home
 
-# gen partitions tab
-genfstab /mnt >> /mnt/etc/fstab
+# =========================
+# Sistema base
+# =========================
+pacman -Sy --noconfirm archlinux-keyring
+
+pacstrap -K /mnt \
+  base linux linux-firmware sof-firmware \
+  networkmanager wpa_supplicant \
+  sudo nano neovim \
+  grub efibootmgr \
+  man-db man-pages texinfo
+
+# =========================
+# fstab
+# =========================
+genfstab -U /mnt > /mnt/etc/fstab
 cat /mnt/etc/fstab
+sleep 3
 
-# Enter to base system installed
-# Copy script into chroot
+# =========================
+# Chroot
+# =========================
 cp chroot-commands.sh /mnt/root/chroot-commands.sh
-chmod +x /mnt/root/chroot_commands.sh
-arch-chroot /mnt /root/chroot_commands.sh
+chmod +x /mnt/root/chroot-commands.sh
 
-# umount & reboot
+arch-chroot /mnt /root/chroot-commands.sh
+
+# =========================
+# Final
+# =========================
 umount -R /mnt
 reboot

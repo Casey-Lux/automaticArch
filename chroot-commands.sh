@@ -1,65 +1,64 @@
 #!/bin/bash
+set -e
 
-# Variables (adjust as needed)
-HOSTNAME="yourhostname"  # Change this to your desired hostname
-TIMEZONE="America/Bogota"  # Change this to your desired timezone
-KEYMAP="es"  # Set your keyboard layout
-LOCALE="en_US.UTF-8"  # Set the system language locale
-DISK="/dev/sda"
-NEW_USER="yourusername"  # Replace with the desired username
+HOSTNAME="yourhostname"
+TIMEZONE="America/Bogota"
+KEYMAP="es"
+LOCALE="en_US.UTF-8"
+NEW_USER="yourusername"
 
-# Set hostname
+# -------------------------
+# Hostname
+# -------------------------
 echo "$HOSTNAME" > /etc/hostname
-echo "Hostname set to $HOSTNAME."
 
-# Set timezone
-ln -sf /usr/share/zoneinfo/"$TIMEZONE" /etc/localtime
-echo "Timezone set to $TIMEZONE."
+cat <<EOF > /etc/hosts
+127.0.0.1   localhost
+::1         localhost
+127.0.1.1   $HOSTNAME.localdomain $HOSTNAME
+EOF
 
-# Synchronize hardware clock to system time
+# -------------------------
+# Time
+# -------------------------
+ln -sf /usr/share/zoneinfo/$TIMEZONE /etc/localtime
 hwclock -w
-echo "Hardware clock synchronized."
 
-# Configure locale (uncomment en_US.UTF-8 UTF-8 in /etc/locale.gen)
-sed -i 's/#\(en_US.UTF-8 UTF-8\)/\1/' /etc/locale.gen
+# -------------------------
+# Locale
+# -------------------------
+sed -i "s/#$LOCALE UTF-8/$LOCALE UTF-8/" /etc/locale.gen
 locale-gen
-echo "Locale set to $LOCALE."
-
-# Set system language
 echo "LANG=$LOCALE" > /etc/locale.conf
-echo "System language set to $LOCALE."
 
-# Configure keymap
+# -------------------------
+# Keyboard
+# -------------------------
 echo "KEYMAP=$KEYMAP" > /etc/vconsole.conf
-echo "Keymap set to $KEYMAP."
 
-# Display the current date and time
-date
-echo "Date and time configuration complete."
+# -------------------------
+# Network
+# -------------------------
+systemctl enable NetworkManager
 
-# Final message
-echo "System configuration for hostname, timezone, locale, and keymap completed."
+# -------------------------
+# GRUB (UEFI)
+# -------------------------
+grub-install \
+  --target=x86_64-efi \
+  --efi-directory=/boot \
+  --bootloader-id=GRUB
 
-# install grub
-grub-install "$DISK"
 grub-mkconfig -o /boot/grub/grub.cfg
 
-# Set the root password
-echo "Setting root password..."
+# -------------------------
+# Users
+# -------------------------
 passwd
 
-# Add new user
-echo "Creating new user: $NEW_USER"
 useradd -m "$NEW_USER"
 usermod -aG wheel "$NEW_USER"
-sed -i 's/# %wheel ALL=(ALL:ALL) ALL/%wheel ALL=(ALL:ALL) ALL/' /etc/sudoers
-
-# Set the new user's password
-echo "Setting password for $NEW_USER..."
+sed -i 's/^# %wheel ALL=(ALL:ALL) ALL/%wheel ALL=(ALL:ALL) ALL/' /etc/sudoers
 passwd "$NEW_USER"
 
-# Confirmation message
-echo "Password configuration for root and $NEW_USER completed."
-
-# exit from chroot
-exit
+echo "Sistema base configurado correctamente."
