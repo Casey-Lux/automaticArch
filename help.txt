@@ -1,0 +1,5 @@
+## For VMware EFI
+### Paste this lines at the end of file <VMName>.vmx
+firmware = "efi"
+uefi.secureBoot.enabled = "FALSE"
+
