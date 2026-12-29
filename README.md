@@ -63,6 +63,8 @@ Uso: ./archInstaller.sh [opciones]
   --keymap MAP          Mapa de teclado de consola (por defecto: es)
   --efi-size MIB        Tamaño de la partición EFI en MiB (por defecto: 512)
   --swap MIB            Swap en MiB (por defecto: 1024 si RAM >= 4 GiB, si no 512)
+  --with-firmware       Incluir linux-firmware (hardware real o passthrough; por defecto no)
+  --no-firmware         No incluir linux-firmware (por defecto en VM)
   --yes, -y             No pedir confirmación antes de borrar el disco
   --no-reboot           No reiniciar al terminar
   --reboot              Reiniciar al terminar (por defecto)
@@ -77,6 +79,9 @@ Ejemplos:
 
 # VM con disco virtio (/dev/vda), sin preguntas y sin reiniciar
 ./archInstaller.sh --disk /dev/vda --hostname lab01 --user uzer0 --yes --no-reboot
+
+# Hardware real o VM con passthrough que necesite firmware
+./archInstaller.sh --disk /dev/nvme0n1 --with-firmware
 ```
 
 ---
@@ -84,7 +89,9 @@ Ejemplos:
 ## Qué instala y configura
 
 * Tabla GPT con particiones EFI (FAT32), swap y root (ext4)
-* Sistema base: `linux`, `linux-firmware`, `networkmanager`, `grub`, `efibootmgr`, `sudo`, `nano`, `tzdata`, `kbd` y microcódigo `intel-ucode`/`amd-ucode` según la CPU
+* Sistema base mínimo para VM: `base`, `linux`, `networkmanager`, `grub`, `efibootmgr`, `sudo`, `git`, `zsh`, `tzdata`, `kbd` y microcódigo `intel-ucode`/`amd-ucode` según la CPU
+* `linux-firmware` es opcional (`--with-firmware`); no suele hacer falta en VM con virtio/VMware y ahorra espacio/tiempo
+* Base compatible con `ArchRice` (necesita red, `sudo` y wheel) y `evilArch` (`zsh`, `sudo`, `pacman`)
 * `fstab` generado con UUIDs
 * Hostname, `/etc/hosts`, zona horaria, locale y keymap
 * `NetworkManager` habilitado

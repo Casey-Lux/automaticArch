@@ -19,6 +19,7 @@ LOCALE="en_US.UTF-8"
 KEYMAP="es"
 EFI_SIZE_MIB=512
 SWAP_MB=""
+INCLUDE_FIRMWARE=0
 ASSUME_YES=0
 DO_REBOOT=1
 
@@ -35,6 +36,8 @@ Opciones:
   --keymap MAP          Mapa de teclado de consola (por defecto: es)
   --efi-size MIB        Tamaño de la partición EFI en MiB (por defecto: 512)
   --swap MIB            Tamaño de swap en MiB (por defecto: 1024 si RAM >= 4 GiB, si no 512)
+  --with-firmware       Incluir linux-firmware (hardware real o passthrough; por defecto no en VM)
+  --no-firmware         No incluir linux-firmware (por defecto)
   --yes, -y             No pedir confirmación antes de borrar el disco
   --no-reboot           No reiniciar al terminar
   --reboot              Reiniciar al terminar (por defecto)
@@ -86,6 +89,8 @@ while (($#)); do
         --efi-size=*)  EFI_SIZE_MIB="${1#*=}"; shift ;;
         --swap)        need_arg "$@"; SWAP_MB="$2"; shift 2 ;;
         --swap=*)      SWAP_MB="${1#*=}"; shift ;;
+        --with-firmware) INCLUDE_FIRMWARE=1; shift ;;
+        --no-firmware) INCLUDE_FIRMWARE=0; shift ;;
         --yes|-y)      ASSUME_YES=1; shift ;;
         --no-reboot)   DO_REBOOT=0; shift ;;
         --reboot)      DO_REBOOT=1; shift ;;
@@ -281,18 +286,24 @@ echo "[4/8] Actualizando keyring del live..."
 pacman -Sy --noconfirm --needed archlinux-keyring
 
 echo "[5/8] Instalando sistema base..."
+# Base mínima para una VM funcional y compatible con ArchRice/evilArch:
+# red (NetworkManager), sudo, git para clonar repos y zsh para evil-zsh-aliases.
 PACKAGES=(
     base
     linux
-    linux-firmware
     networkmanager
     grub
     efibootmgr
     sudo
-    nano
+    git
+    zsh
     tzdata
     kbd
 )
+
+if ((INCLUDE_FIRMWARE)); then
+    PACKAGES+=(linux-firmware)
+fi
 
 if [[ "$(uname -m)" == "x86_64" ]]; then
     if grep -qi 'GenuineIntel' /proc/cpuinfo; then
