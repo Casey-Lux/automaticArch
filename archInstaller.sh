@@ -127,7 +127,7 @@ done
     || die "Locale inválido: '$LOCALE'."
 if [[ -f /etc/locale.gen ]]; then
     LOCALE_RE="${LOCALE//./\\.}"
-    grep -Eq "^#?${LOCALE_RE} UTF-8$" /etc/locale.gen \
+    grep -Eq "^#?${LOCALE_RE} UTF-8[[:space:]]*$" /etc/locale.gen \
         || die "Locale no disponible en el live: $LOCALE"
 fi
 [[ "$KEYMAP" =~ ^[A-Za-z0-9_.-]+$ ]] \

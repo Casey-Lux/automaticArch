@@ -57,7 +57,7 @@ fi
     || die "Locale inválido: '$LOCALE'."
 
 LOCALE_RE="${LOCALE//./\\.}"
-if ! grep -Eq "^#?${LOCALE_RE} UTF-8$" /etc/locale.gen; then
+if ! grep -Eq "^#?${LOCALE_RE} UTF-8[[:space:]]*$" /etc/locale.gen; then
     die "Locale no disponible en /etc/locale.gen: $LOCALE"
 fi
 
@@ -81,7 +81,7 @@ hwclock --systohc || warn "No se pudo sincronizar el reloj hardware (hwclock)."
 # -------------------------
 # Locale
 # -------------------------
-sed -i -E "s/^#?${LOCALE_RE} UTF-8$/${LOCALE} UTF-8/" /etc/locale.gen
+sed -i -E "s/^#?${LOCALE_RE} UTF-8[[:space:]]*$/${LOCALE} UTF-8/" /etc/locale.gen
 locale-gen
 printf 'LANG=%s\n' "$LOCALE" > /etc/locale.conf
 
