@@ -1,65 +1,137 @@
-#!/bin/bash
+#!/usr/bin/env bash
+# Configura el sistema Arch ya instalado dentro de arch-chroot.
 
-# Variables (adjust as needed)
-HOSTNAME="yourhostname"  # Change this to your desired hostname
-TIMEZONE="America/Bogota"  # Change this to your desired timezone
-KEYMAP="es"  # Set your keyboard layout
-LOCALE="en_US.UTF-8"  # Set the system language locale
-DISK="/dev/sda"
-NEW_USER="yourusername"  # Replace with the desired username
+set -Eeuo pipefail
+export LC_ALL=C
 
-# Set hostname
-echo "$HOSTNAME" > /etc/hostname
-echo "Hostname set to $HOSTNAME."
+CONFIG_FILE="${CONFIG_FILE:-/root/install-config.sh}"
+if [[ -f "$CONFIG_FILE" ]]; then
+    # shellcheck disable=SC1090
+    source "$CONFIG_FILE"
+fi
 
-# Set timezone
-ln -sf /usr/share/zoneinfo/"$TIMEZONE" /etc/localtime
-echo "Timezone set to $TIMEZONE."
+TARGET_HOSTNAME="${TARGET_HOSTNAME:-archvm}"
+TARGET_USER="${TARGET_USER:-archuser}"
+TIMEZONE="${TIMEZONE:-America/Bogota}"
+LOCALE="${LOCALE:-en_US.UTF-8}"
+KEYMAP="${KEYMAP:-es}"
 
-# Synchronize hardware clock to system time
-hwclock -w
-echo "Hardware clock synchronized."
+die() {
+    echo "ERROR: $*" >&2
+    exit 1
+}
 
-# Configure locale (uncomment en_US.UTF-8 UTF-8 in /etc/locale.gen)
-sed -i 's/#\(en_US.UTF-8 UTF-8\)/\1/' /etc/locale.gen
+warn() {
+    echo "AVISO: $*" >&2
+}
+
+on_error() {
+    local rc=$?
+    echo "ERROR: fallo en la línea $1 (código de salida $rc)" >&2
+    exit "$rc"
+}
+
+trap 'on_error $LINENO' ERR
+
+# -------------------------
+# Validación
+# -------------------------
+[[ "$TARGET_HOSTNAME" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] \
+    || die "Hostname inválido: '$TARGET_HOSTNAME'."
+[[ "$TARGET_USER" =~ ^[a-z_][a-z0-9_-]{0,31}$ && "$TARGET_USER" != "root" ]] \
+    || die "Usuario inválido: '$TARGET_USER'."
+[[ "$TIMEZONE" =~ ^[A-Za-z0-9_+/-]+$ && "$TIMEZONE" != *..* ]] \
+    || die "Zona horaria inválida: '$TIMEZONE'."
+[[ -f "/usr/share/zoneinfo/$TIMEZONE" ]] \
+    || die "Zona horaria no encontrada: $TIMEZONE (¿falta el paquete tzdata?)."
+[[ "$KEYMAP" =~ ^[A-Za-z0-9_.-]+$ ]] \
+    || die "Keymap inválido: '$KEYMAP'."
+[[ -d /usr/share/kbd/keymaps ]] \
+    || die "No existe /usr/share/kbd/keymaps (¿falta el paquete kbd?)."
+if [[ -z "$(find /usr/share/kbd/keymaps -type f \
+        \( -name "${KEYMAP}.map" -o -name "${KEYMAP}.map.gz" \) \
+        -print -quit)" ]]; then
+    die "Keymap no encontrado: $KEYMAP"
+fi
+[[ "$LOCALE" =~ ^[A-Za-z0-9_.@-]+$ ]] \
+    || die "Locale inválido: '$LOCALE'."
+
+LOCALE_RE="${LOCALE//./\\.}"
+if ! grep -Eq "^#?${LOCALE_RE} UTF-8[[:space:]]*$" /etc/locale.gen; then
+    die "Locale no disponible en /etc/locale.gen: $LOCALE"
+fi
+
+# -------------------------
+# Hostname
+# -------------------------
+printf '%s\n' "$TARGET_HOSTNAME" > /etc/hostname
+
+cat > /etc/hosts <<EOF
+127.0.0.1   localhost
+::1         localhost
+127.0.1.1   ${TARGET_HOSTNAME}.localdomain ${TARGET_HOSTNAME}
+EOF
+
+# -------------------------
+# Time
+# -------------------------
+ln -sf "/usr/share/zoneinfo/${TIMEZONE}" /etc/localtime
+hwclock --systohc || warn "No se pudo sincronizar el reloj hardware (hwclock)."
+
+# -------------------------
+# Locale
+# -------------------------
+sed -i -E "s/^#?${LOCALE_RE} UTF-8[[:space:]]*$/${LOCALE} UTF-8/" /etc/locale.gen
 locale-gen
-echo "Locale set to $LOCALE."
+printf 'LANG=%s\n' "$LOCALE" > /etc/locale.conf
 
-# Set system language
-echo "LANG=$LOCALE" > /etc/locale.conf
-echo "System language set to $LOCALE."
+# -------------------------
+# Keyboard
+# -------------------------
+printf 'KEYMAP=%s\n' "$KEYMAP" > /etc/vconsole.conf
 
-# Configure keymap
-echo "KEYMAP=$KEYMAP" > /etc/vconsole.conf
-echo "Keymap set to $KEYMAP."
+# -------------------------
+# Network
+# -------------------------
+systemctl enable NetworkManager.service
 
-# Display the current date and time
-date
-echo "Date and time configuration complete."
-
-# Final message
-echo "System configuration for hostname, timezone, locale, and keymap completed."
-
-# install grub
-grub-install "$DISK"
+# -------------------------
+# GRUB (UEFI)
+# -------------------------
+if ! grub-install \
+    --target=x86_64-efi \
+    --efi-directory=/boot \
+    --bootloader-id=GRUB \
+    --recheck; then
+    warn "grub-install con NVRAM falló; reintentando con --removable."
+    grub-install \
+        --target=x86_64-efi \
+        --efi-directory=/boot \
+        --bootloader-id=GRUB \
+        --removable \
+        --recheck
+fi
 grub-mkconfig -o /boot/grub/grub.cfg
 
-# Set the root password
-echo "Setting root password..."
+# -------------------------
+# Users
+# -------------------------
+echo "Establece la contraseña de root:"
 passwd
 
-# Add new user
-echo "Creating new user: $NEW_USER"
-useradd -m "$NEW_USER"
-usermod -aG wheel "$NEW_USER"
-sed -i 's/# %wheel ALL=(ALL:ALL) ALL/%wheel ALL=(ALL:ALL) ALL/' /etc/sudoers
+if ! id -u "$TARGET_USER" >/dev/null 2>&1; then
+    useradd -m -G wheel -s /bin/bash "$TARGET_USER"
+else
+    warn "El usuario $TARGET_USER ya existe; asegurando grupo wheel."
+    usermod -aG wheel "$TARGET_USER"
+fi
 
-# Set the new user's password
-echo "Setting password for $NEW_USER..."
-passwd "$NEW_USER"
+echo "Establece la contraseña de $TARGET_USER:"
+passwd "$TARGET_USER"
 
-# Confirmation message
-echo "Password configuration for root and $NEW_USER completed."
+mkdir -p /etc/sudoers.d
+printf '%s\n' '%wheel ALL=(ALL:ALL) ALL' > /etc/sudoers.d/10-wheel
+chmod 0440 /etc/sudoers.d/10-wheel
+visudo -cf /etc/sudoers >/dev/null
 
-# exit from chroot
-exit
+echo "Sistema base configurado correctamente."
